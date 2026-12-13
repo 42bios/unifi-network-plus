@@ -213,7 +213,7 @@ the counts shown are for the test setup (5 APs, 4 switches, 1 gateway).
 |---|---|---|
 | CPU / Memory | `stat/device` → `system-stats.{cpu,mem}` | all types |
 | Clients | `stat/device` → `num_sta` | all types |
-| Satisfaction | `stat/device` → `satisfaction` | APs, switches (UniFi's own network-experience score; `-1` = "no data yet", surfaced as unavailable rather than a fake -1%) |
+| Satisfaction | `stat/device` → `satisfaction` | APs, switches, and all-in-one `udm` gateways such as the Dream Router / Dream Machine family (UniFi's own network-experience score; `-1` = "no data yet", surfaced as unavailable rather than a fake -1%) |
 | CPU Temperature | `stat/device` → `temperatures[type=cpu]` | gateway |
 | Storage | `stat/device` → `storage[0]` | gateway |
 | PoE Power | `stat/device` → `port_table[].poe_power`, summed | switches |
