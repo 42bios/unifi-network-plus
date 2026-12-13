@@ -33,6 +33,25 @@ def _satisfaction(value: Any) -> float | None:
     return None if num is None or num < 0 else num
 
 
+def _retry_percent(retries: Any, packets: Any) -> float | None:
+    """Share of transmit attempts that were retries, as a percentage.
+
+    ``radio_table_stats[].tx_retries`` and ``tx_packets`` are both plain
+    frame counters, not percentages, so the raw ``tx_retries`` value must not
+    be shown with a ``%`` unit. The ratio is taken against all attempts
+    (``tx_packets + tx_retries``), which keeps it within 0-100. Returns
+    ``None`` when either counter is missing or nothing was transmitted.
+    """
+    retry_count = _num(retries)
+    packet_count = _num(packets)
+    if retry_count is None or packet_count is None or retry_count < 0 or packet_count < 0:
+        return None
+    attempts = packet_count + retry_count
+    if attempts <= 0:
+        return None
+    return round(retry_count / attempts * 100, 2)
+
+
 @dataclass(frozen=True)
 class WanThroughput:
     """Most recent WAN throughput/latency sample."""
@@ -403,6 +422,9 @@ class RadioStat:
     tx_retries_percent: float | None
     num_clients: int | None
     satisfaction_percent: float | None
+    # Raw counters behind ``tx_retries_percent``, kept for sensor attributes.
+    tx_retries: int | None = None
+    tx_packets: int | None = None
 
 
 @dataclass(frozen=True)
@@ -709,9 +731,11 @@ def parse_devices(devices: list[dict[str, Any]]) -> list[DeviceInfo]:
                         radio=str(radio.get("name") or radio.get("radio") or "radio"),
                         channel=_int_or_none(radio.get("channel")),
                         channel_utilization_percent=_num(radio.get("cu_total")),
-                        tx_retries_percent=_num(radio.get("tx_retries")),
+                        tx_retries_percent=_retry_percent(radio.get("tx_retries"), radio.get("tx_packets")),
                         num_clients=_int_or_none(radio.get("num_sta")),
                         satisfaction_percent=_satisfaction(radio.get("satisfaction")),
+                        tx_retries=_int_or_none(radio.get("tx_retries")),
+                        tx_packets=_int_or_none(radio.get("tx_packets")),
                     )
                 )
         state = _int_or_none(device.get("state"))

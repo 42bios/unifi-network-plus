@@ -228,7 +228,7 @@ the counts shown are for the test setup (5 APs, 4 switches, 1 gateway).
 | Sensor | Source |
 |---|---|
 | Channel Utilization | `stat/device` → `radio_table_stats[].cu_total` |
-| TX Retries | `stat/device` → `radio_table_stats[].tx_retries` |
+| TX Retries | `stat/device` → `radio_table_stats[].tx_retries` as a share of all transmit attempts, `tx_retries / (tx_packets + tx_retries)`, in %. The controller reports both fields as frame counters; the raw counts are exposed as the `tx_retries` and `tx_packets` attributes. Unavailable when `tx_packets` is missing or no frames were sent |
 
 ### Per port (grouped under that device's own entry, **disabled by default**)
 

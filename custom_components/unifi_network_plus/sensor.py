@@ -699,7 +699,11 @@ class RadioChannelUtilizationSensor(RadioBaseSensor):
 
 
 class RadioTxRetriesSensor(RadioBaseSensor):
-    """TX retry percentage for one AP radio."""
+    """Share of an AP radio's transmit attempts that were retries (percent).
+
+    Derived from the controller's ``tx_retries`` and ``tx_packets`` frame
+    counters; the raw counters are exposed as attributes.
+    """
 
     _attr_translation_key = "radio_tx_retries"
     _attr_native_unit_of_measurement = PERCENTAGE
@@ -721,6 +725,13 @@ class RadioTxRetriesSensor(RadioBaseSensor):
     def native_value(self) -> float | None:
         radio = self._find_radio()
         return radio.tx_retries_percent if radio else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        radio = self._find_radio()
+        if not radio:
+            return {}
+        return {"tx_retries": radio.tx_retries, "tx_packets": radio.tx_packets}
 
 
 @dataclass(frozen=True)

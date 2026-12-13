@@ -201,8 +201,11 @@ def test_parse_devices_with_radio_table_stats() -> None:
             "state": 1,
             "uptime": 12345,
             "radio_table_stats": [
-                {"name": "wifi0", "channel": 36, "cu_total": 22, "tx_retries": 3.5, "num_sta": 5, "satisfaction": 98},
-                {"name": "wifi1", "channel": 6, "cu_total": 55, "tx_retries": 12.0, "num_sta": 8},
+                {
+                    "name": "wifi0", "channel": 36, "cu_total": 22, "tx_retries": 25,
+                    "tx_packets": 975, "num_sta": 5, "satisfaction": 98,
+                },
+                {"name": "wifi1", "channel": 6, "cu_total": 55, "tx_retries": 12, "tx_packets": 88, "num_sta": 8},
             ],
         },
         {"mac": "dd:ee:ff", "name": "Offline Switch", "state": 0},
@@ -215,11 +218,42 @@ def test_parse_devices_with_radio_table_stats() -> None:
     assert len(ap.radios) == 2
     assert ap.radios[0].channel == 36
     assert ap.radios[0].channel_utilization_percent == 22
+    # Retries are reported as a raw counter; the sensor value is the share of
+    # all transmit attempts: 25 / (975 + 25) and 12 / (88 + 12).
+    assert ap.radios[0].tx_retries_percent == 2.5
+    assert ap.radios[0].tx_retries == 25
+    assert ap.radios[0].tx_packets == 975
     assert ap.radios[1].tx_retries_percent == 12.0
 
     offline = parsed[1]
     assert offline.is_online is False
     assert offline.radios == []
+
+
+def _radio_retry_percent(**radio: object) -> float | None:
+    device = {"mac": "aa:bb:cc", "name": "AP", "type": "uap", "state": 1, "radio_table_stats": [{"name": "wifi0", **radio}]}
+    return parse_devices([device])[0].radios[0].tx_retries_percent
+
+
+def test_radio_tx_retries_is_a_percentage_not_a_raw_count() -> None:
+    # A raw counter far above 100 must never leak into a "%" sensor.
+    value = _radio_retry_percent(tx_retries=369, tx_packets=1000)
+    assert value == 26.95
+    assert 0 <= value <= 100
+
+
+def test_radio_tx_retries_stays_within_bounds() -> None:
+    assert _radio_retry_percent(tx_retries=0, tx_packets=500) == 0.0
+    assert _radio_retry_percent(tx_retries=500, tx_packets=0) == 100.0
+    assert _radio_retry_percent(tx_retries="243", tx_packets="9757") == 2.43
+
+
+def test_radio_tx_retries_unavailable_without_usable_counters() -> None:
+    assert _radio_retry_percent(tx_retries=243) is None  # no tx_packets
+    assert _radio_retry_percent(tx_packets=1000) is None  # no tx_retries
+    assert _radio_retry_percent(tx_retries=0, tx_packets=0) is None  # nothing sent
+    assert _radio_retry_percent(tx_retries=-1, tx_packets=10) is None
+    assert _radio_retry_percent(tx_retries="n/a", tx_packets=10) is None
 
 
 def test_parse_devices_ignores_malformed_radio_entries() -> None:
