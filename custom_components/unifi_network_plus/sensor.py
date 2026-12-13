@@ -55,6 +55,7 @@ async def async_setup_entry(
             WanAvailabilitySensor(entry, coordinator),
             WanDropsSensor(entry, coordinator),
             IspNameSensor(entry, coordinator),
+            WanIpSensor(entry, coordinator),
             SpeedtestDownloadSensor(entry, coordinator),
             SpeedtestUploadSensor(entry, coordinator),
             SpeedtestPingSensor(entry, coordinator),
@@ -344,6 +345,26 @@ class IspNameSensor(UniFiBaseSensor):
     @property
     def native_value(self) -> str | None:
         return self.coordinator.data.wan_health.isp_name if self.coordinator.data else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+
+class WanIpSensor(UniFiBaseSensor):
+    """Public IP address of the gateway's active WAN connection."""
+
+    _attr_translation_key = "wan_ip"
+    _attr_icon = "mdi:ip-network"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry: ConfigEntry, coordinator: UniFiNetworkPlusCoordinator) -> None:
+        super().__init__(entry, coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_wan_ip"
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.data.wan_health.wan_ip if self.coordinator.data else None
 
     @property
     def available(self) -> bool:

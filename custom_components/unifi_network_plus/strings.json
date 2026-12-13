@@ -121,6 +121,9 @@
       "isp_name": {
         "name": "ISP Name"
       },
+      "wan_ip": {
+        "name": "WAN IP Address"
+      },
       "speedtest_download": {
         "name": "Speedtest Download"
       },
