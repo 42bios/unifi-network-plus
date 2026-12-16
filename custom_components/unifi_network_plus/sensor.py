@@ -729,7 +729,7 @@ class DeviceMetricSpec:
 
     ``key`` names the matching attribute on ``parsing.DeviceInfo``.
     ``device_types`` restricts which UniFi device types (``"uap"``,
-    ``"usw"``, ``"uxg"``) get this sensor - ``None`` means all types.
+    ``"usw"``, ``"udm"``, ``"uxg"``) get this sensor - ``None`` means all types.
     """
 
     key: str
@@ -749,7 +749,7 @@ DEVICE_METRICS: list[DeviceMetricSpec] = [
     DeviceMetricSpec("client_count", "device_clients", None, None, "mdi:devices", None),
     DeviceMetricSpec(
         "satisfaction_percent", "device_satisfaction", PERCENTAGE, None,
-        "mdi:emoticon-happy-outline", ("uap", "usw"),
+        "mdi:emoticon-happy-outline", ("uap", "usw", "udm"),
     ),
     DeviceMetricSpec(
         "cpu_temp_celsius", "device_cpu_temp", UnitOfTemperature.CELSIUS,

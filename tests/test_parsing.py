@@ -721,6 +721,19 @@ def test_parse_devices_gateway_temperature_and_storage() -> None:
     assert device.radios == []
 
 
+def test_parse_devices_udm_gateway_satisfaction() -> None:
+    # All-in-one gateways (type "udm", e.g. a Dream Router) serve their own
+    # Wi-Fi and report the same satisfaction score as an AP.
+    gateway = {"mac": "aa:bb:cc:00:00:01", "name": "Gateway", "type": "udm", "state": 1, "satisfaction": 100}
+    assert parse_devices([gateway])[0].satisfaction_percent == 100.0
+
+
+def test_parse_devices_udm_gateway_satisfaction_no_data_sentinel() -> None:
+    gateway = {"mac": "aa:bb:cc:00:00:01", "name": "Gateway", "type": "udm", "state": 1, "satisfaction": -1}
+    assert parse_devices([gateway])[0].satisfaction_percent is None
+    assert parse_devices([{**gateway, "satisfaction": None}])[0].satisfaction_percent is None
+
+
 def test_parse_devices_missing_optional_sections_does_not_crash() -> None:
     device = parse_devices([{"mac": "1", "name": "bare", "type": "uxg", "state": 1}])[0]
     assert device.cpu_percent is None
