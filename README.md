@@ -198,6 +198,7 @@ the counts shown are for the test setup (5 APs, 4 switches, 1 gateway).
 | Active WAN | `stat/device` (gateway) → `wan1.is_uplink` / `wan2.is_uplink` | Text (`WAN` / `WAN2`): which WAN currently carries the traffic, so a failover shows up as a state change. Only created once a gateway reports it |
 | WAN Drops | `stat/health` → `www.drops` | count |
 | ISP Name | `stat/health` → `www.isp_name` | |
+| WAN IP Address | `stat/health` → `wan.wan_ip` | Text: the public IP of the gateway's active WAN connection (diagnostic). Unavailable while the controller reports no WAN IP. Redacted in downloaded diagnostics |
 | Speedtest Download / Upload / Ping | `stat/health` → `www.xput_down` / `xput_up` / `speedtest_ping` | the controller's own periodic/manual "ISP Speed Test" result - **not a continuous live measurement**, reads 0 between runs |
 | Speedtest Last Run | `stat/health` → `www.speedtest_lastrun` | timestamp; use this to judge how stale the speedtest numbers above are |
 | Connected Access Points | `stat/health` → `wlan.num_ap` | |

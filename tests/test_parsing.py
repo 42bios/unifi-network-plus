@@ -274,6 +274,26 @@ def test_parse_wan_health_extracts_isp_latency_and_live_rate() -> None:
     assert result.wan2_availability_percent == 0.0
 
 
+def test_parse_wan_health_extracts_wan_ip() -> None:
+    result = parse_wan_health([_LIVE_WAN_HEALTH_FIXTURE])
+    assert result.wan_ip == "203.0.113.42"
+
+
+def test_parse_wan_health_wan_ip_missing_or_blank_is_none() -> None:
+    assert parse_wan_health([]).wan_ip is None  # no "wan" subsystem at all
+    assert parse_wan_health([{"subsystem": "wan", "status": "ok"}]).wan_ip is None
+    assert parse_wan_health([{"subsystem": "wan", "wan_ip": ""}]).wan_ip is None
+    assert parse_wan_health([{"subsystem": "wan", "wan_ip": "   "}]).wan_ip is None
+    assert parse_wan_health([{"subsystem": "wan", "wan_ip": None}]).wan_ip is None
+    assert parse_wan_health([{"subsystem": "wan", "wan_ip": 12345}]).wan_ip is None
+
+
+def test_parse_wan_health_wan_ip_ignores_other_subsystems() -> None:
+    entries = [{"subsystem": "lan", "wan_ip": "198.51.100.7"}, {"subsystem": "wan", "wan_ip": " 203.0.113.10 "}]
+    assert parse_wan_health(entries).wan_ip == "203.0.113.10"
+    assert parse_wan_health([{"subsystem": "lan", "wan_ip": "198.51.100.7"}]).wan_ip is None
+
+
 def test_parse_wan_health_availability_rounded_to_two_decimals() -> None:
     # Confirmed live: the controller sends this as a long, un-rounded
     # float (e.g. 99.930600002408), not a clean percentage - regression

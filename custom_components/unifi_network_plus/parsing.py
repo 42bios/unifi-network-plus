@@ -819,6 +819,8 @@ class WanHealth:
     # without a second WAN actually configured (reporting 0% there), so
     # None here specifically means "no WAN2 entry at all", not "down".
     wan2_availability_percent: float | None
+    # Public IP of the active WAN, from the same "wan" entry.
+    wan_ip: str | None = None
 
 
 def parse_wan_health(health_entries: list[dict[str, Any]]) -> WanHealth:
@@ -846,6 +848,9 @@ def parse_wan_health(health_entries: list[dict[str, Any]]) -> WanHealth:
     availability = _num(wan_monitor.get("availability")) if wan_monitor else None
     wan2_availability = _num(wan2_monitor.get("availability")) if wan2_monitor else None
 
+    raw_wan_ip = wan.get("wan_ip")
+    wan_ip = raw_wan_ip.strip() or None if isinstance(raw_wan_ip, str) else None
+
     return WanHealth(
         isp_name=wan.get("isp_name"),
         # Confirmed live: the controller sends this as a long, un-rounded
@@ -855,6 +860,7 @@ def parse_wan_health(health_entries: list[dict[str, Any]]) -> WanHealth:
         rx_rate_mbps=round(rx_rate * 8 / 1_000_000, 2) if rx_rate is not None else None,
         tx_rate_mbps=round(tx_rate * 8 / 1_000_000, 2) if tx_rate is not None else None,
         wan2_availability_percent=round(wan2_availability, 2) if wan2_availability is not None else None,
+        wan_ip=wan_ip,
     )
 
 
