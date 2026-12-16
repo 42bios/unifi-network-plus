@@ -701,8 +701,9 @@ class RadioChannelUtilizationSensor(RadioBaseSensor):
 class RadioTxRetriesSensor(RadioBaseSensor):
     """Share of an AP radio's transmit attempts that were retries (percent).
 
-    Derived from the controller's ``tx_retries`` and ``tx_packets`` frame
-    counters; the raw counters are exposed as attributes.
+    Derived from the change in the controller's ``tx_retries`` and
+    ``tx_packets`` frame counters between polls; the raw counter totals are
+    exposed as attributes.
     """
 
     _attr_translation_key = "radio_tx_retries"

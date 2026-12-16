@@ -19,6 +19,7 @@ from parsing import (  # noqa: E402
     parse_wan_links,
     parse_wlans,
     MonthlyCounterAccumulator,
+    RadioRetryRateTracker,
     merge_wan_fallback,
     parse_wan_counters,
     poe_standard_for_class,
@@ -218,42 +219,100 @@ def test_parse_devices_with_radio_table_stats() -> None:
     assert len(ap.radios) == 2
     assert ap.radios[0].channel == 36
     assert ap.radios[0].channel_utilization_percent == 22
-    # Retries are reported as a raw counter; the sensor value is the share of
-    # all transmit attempts: 25 / (975 + 25) and 12 / (88 + 12).
-    assert ap.radios[0].tx_retries_percent == 2.5
+    # Retries are reported as raw counters. The percentage needs the change
+    # between two polls, so a single payload leaves it unset.
+    assert ap.radios[0].tx_retries_percent is None
     assert ap.radios[0].tx_retries == 25
     assert ap.radios[0].tx_packets == 975
-    assert ap.radios[1].tx_retries_percent == 12.0
+    assert ap.radios[1].tx_retries_percent is None
 
     offline = parsed[1]
     assert offline.is_online is False
     assert offline.radios == []
 
 
-def _radio_retry_percent(**radio: object) -> float | None:
-    device = {"mac": "aa:bb:cc", "name": "AP", "type": "uap", "state": 1, "radio_table_stats": [{"name": "wifi0", **radio}]}
-    return parse_devices([device])[0].radios[0].tx_retries_percent
+def _radio_poll(tracker: RadioRetryRateTracker, mac: str = "aa:bb:cc", **radios: dict) -> dict:
+    """Feed one poll of an AP's radios to ``tracker``; return {radio: percent}."""
+    device = {
+        "mac": mac, "name": "AP", "type": "uap", "state": 1,
+        "radio_table_stats": [{"name": name, **counters} for name, counters in radios.items()],
+    }
+    updated = tracker.apply(parse_devices([device]))[0]
+    return {radio.radio: radio.tx_retries_percent for radio in updated.radios}
+
+
+def test_radio_tx_retries_needs_two_polls() -> None:
+    tracker = RadioRetryRateTracker()
+    assert _radio_poll(tracker, wifi0={"tx_retries": 369, "tx_packets": 1000}) == {"wifi0": None}
+
+
+def test_radio_tx_retries_uses_deltas_not_lifetime_totals() -> None:
+    tracker = RadioRetryRateTracker()
+    # Lifetime ratio would be 369 / 1369 = 26.95 %.
+    _radio_poll(tracker, wifi0={"tx_retries": 369, "tx_packets": 1000})
+    # Since the last poll: 10 retries out of 90 + 10 attempts.
+    value = _radio_poll(tracker, wifi0={"tx_retries": 379, "tx_packets": 1090})["wifi0"]
+    assert value == 10.0
+    # And it follows the next interval: 30 / (70 + 30).
+    assert _radio_poll(tracker, wifi0={"tx_retries": 409, "tx_packets": 1160})["wifi0"] == 30.0
 
 
 def test_radio_tx_retries_is_a_percentage_not_a_raw_count() -> None:
+    tracker = RadioRetryRateTracker()
+    _radio_poll(tracker, wifi0={"tx_retries": 0, "tx_packets": 0})
     # A raw counter far above 100 must never leak into a "%" sensor.
-    value = _radio_retry_percent(tx_retries=369, tx_packets=1000)
+    value = _radio_poll(tracker, wifi0={"tx_retries": 369, "tx_packets": 1000})["wifi0"]
     assert value == 26.95
     assert 0 <= value <= 100
 
 
 def test_radio_tx_retries_stays_within_bounds() -> None:
-    assert _radio_retry_percent(tx_retries=0, tx_packets=500) == 0.0
-    assert _radio_retry_percent(tx_retries=500, tx_packets=0) == 100.0
-    assert _radio_retry_percent(tx_retries="243", tx_packets="9757") == 2.43
+    tracker = RadioRetryRateTracker()
+    _radio_poll(tracker, wifi0={"tx_retries": 0, "tx_packets": 0})
+    assert _radio_poll(tracker, wifi0={"tx_retries": 0, "tx_packets": 500})["wifi0"] == 0.0
+    assert _radio_poll(tracker, wifi0={"tx_retries": 500, "tx_packets": 500})["wifi0"] == 100.0
+    tracker = RadioRetryRateTracker()
+    _radio_poll(tracker, wifi0={"tx_retries": "100", "tx_packets": "100"})
+    assert _radio_poll(tracker, wifi0={"tx_retries": "343", "tx_packets": "9857"})["wifi0"] == 2.43
 
 
-def test_radio_tx_retries_unavailable_without_usable_counters() -> None:
-    assert _radio_retry_percent(tx_retries=243) is None  # no tx_packets
-    assert _radio_retry_percent(tx_packets=1000) is None  # no tx_retries
-    assert _radio_retry_percent(tx_retries=0, tx_packets=0) is None  # nothing sent
-    assert _radio_retry_percent(tx_retries=-1, tx_packets=10) is None
-    assert _radio_retry_percent(tx_retries="n/a", tx_packets=10) is None
+def test_radio_tx_retries_handles_counter_reset() -> None:
+    tracker = RadioRetryRateTracker()
+    _radio_poll(tracker, wifi0={"tx_retries": 5000, "tx_packets": 90000})
+    _radio_poll(tracker, wifi0={"tx_retries": 5100, "tx_packets": 91000})
+    # AP rebooted: counters start again from zero, so the current values are
+    # the deltas since the reboot: 20 / (180 + 20).
+    assert _radio_poll(tracker, wifi0={"tx_retries": 20, "tx_packets": 180})["wifi0"] == 10.0
+    # Normal deltas resume from the post-reboot counters.
+    assert _radio_poll(tracker, wifi0={"tx_retries": 30, "tx_packets": 370})["wifi0"] == 5.0
+    # A reset of only one counter is treated as a reset too: 5 / (400 + 5).
+    assert _radio_poll(tracker, wifi0={"tx_retries": 5, "tx_packets": 400})["wifi0"] == 1.23
+
+
+def test_radio_tx_retries_unavailable_without_traffic_or_usable_counters() -> None:
+    tracker = RadioRetryRateTracker()
+    _radio_poll(tracker, wifi0={"tx_retries": 100, "tx_packets": 1000})
+    # Nothing sent since the previous poll.
+    assert _radio_poll(tracker, wifi0={"tx_retries": 100, "tx_packets": 1000})["wifi0"] is None
+    # Missing counters do not replace the stored ones.
+    assert _radio_poll(tracker, wifi0={"tx_retries": 120})["wifi0"] is None
+    assert _radio_poll(tracker, wifi0={"tx_packets": 1100})["wifi0"] is None
+    assert _radio_poll(tracker, wifi0={"tx_retries": -1, "tx_packets": 1100})["wifi0"] is None
+    assert _radio_poll(tracker, wifi0={"tx_retries": "n/a", "tx_packets": 1100})["wifi0"] is None
+    # 20 / (100 + 20) compared with the last good poll (100, 1000).
+    assert _radio_poll(tracker, wifi0={"tx_retries": 120, "tx_packets": 1100})["wifi0"] == 16.67
+
+
+def test_radio_tx_retries_tracks_each_radio_separately() -> None:
+    tracker = RadioRetryRateTracker()
+    _radio_poll(tracker, wifi0={"tx_retries": 0, "tx_packets": 0}, wifi1={"tx_retries": 50, "tx_packets": 50})
+    _radio_poll(tracker, mac="dd:ee:ff", wifi0={"tx_retries": 10, "tx_packets": 10})
+    result = _radio_poll(
+        tracker, wifi0={"tx_retries": 10, "tx_packets": 90}, wifi1={"tx_retries": 50, "tx_packets": 150}
+    )
+    assert result == {"wifi0": 10.0, "wifi1": 0.0}
+    # The other AP has its own baseline: first poll there was above.
+    assert _radio_poll(tracker, mac="dd:ee:ff", wifi0={"tx_retries": 40, "tx_packets": 80})["wifi0"] == 30.0
 
 
 def test_parse_devices_ignores_malformed_radio_entries() -> None:
