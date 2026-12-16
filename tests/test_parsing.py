@@ -11,8 +11,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "custom_components" / "unifi_network_plus"))
 
 from parsing import (  # noqa: E402
@@ -31,7 +29,6 @@ from parsing import (  # noqa: E402
     parse_top_clients,
     parse_tracked_clients,
     parse_wan_health,
-    wan_ip_is_public,
     parse_wan_throughput,
 )
 
@@ -275,7 +272,6 @@ def test_parse_wan_health_extracts_isp_latency_and_live_rate() -> None:
     # No second WAN configured on the controller this was captured from -
     # still a real "WAN2" entry, just reporting 0% availability.
     assert result.wan2_availability_percent == 0.0
-    assert result.wan_ip == "203.0.113.42"
 
 
 def test_parse_wan_health_availability_rounded_to_two_decimals() -> None:
@@ -300,7 +296,6 @@ def test_parse_wan_health_no_wan_subsystem_returns_empty() -> None:
     assert result.availability_percent is None
     assert result.latency_ms is None
     assert result.wan2_availability_percent is None
-    assert result.wan_ip is None
 
 
 def test_parse_wan_health_missing_uptime_stats_does_not_crash() -> None:
@@ -726,6 +721,19 @@ def test_parse_devices_gateway_temperature_and_storage() -> None:
     assert device.radios == []
 
 
+def test_parse_devices_udm_gateway_satisfaction() -> None:
+    # All-in-one gateways (type "udm", e.g. a Dream Router) serve their own
+    # Wi-Fi and report the same satisfaction score as an AP.
+    gateway = {"mac": "aa:bb:cc:00:00:01", "name": "Gateway", "type": "udm", "state": 1, "satisfaction": 100}
+    assert parse_devices([gateway])[0].satisfaction_percent == 100.0
+
+
+def test_parse_devices_udm_gateway_satisfaction_no_data_sentinel() -> None:
+    gateway = {"mac": "aa:bb:cc:00:00:01", "name": "Gateway", "type": "udm", "state": 1, "satisfaction": -1}
+    assert parse_devices([gateway])[0].satisfaction_percent is None
+    assert parse_devices([{**gateway, "satisfaction": None}])[0].satisfaction_percent is None
+
+
 def test_parse_devices_missing_optional_sections_does_not_crash() -> None:
     device = parse_devices([{"mac": "1", "name": "bare", "type": "uxg", "state": 1}])[0]
     assert device.cpu_percent is None
@@ -916,18 +924,3 @@ def test_parse_wlans_keeps_disabled_and_skips_entries_without_id() -> None:
         ("w2", "Guest", False, True),
         ("w3", "NoState", None, False),
     ]
-
-
-@pytest.mark.parametrize(
-    ("address", "expected"),
-    [
-        ("8.8.8.8", True),
-        ("192.168.1.2", False),  # behind a modem/router
-        ("100.64.0.5", False),  # CGNAT
-        ("2a00:1450:4001:80b::200e", True),
-        ("not-an-ip", None),
-        (None, None),
-    ],
-)
-def test_wan_ip_is_public(address, expected) -> None:
-    assert wan_ip_is_public(address) is expected

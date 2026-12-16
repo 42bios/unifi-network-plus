@@ -210,9 +210,6 @@
       },
       "port_upload": {
         "name": "{port} Upload"
-      },
-      "wan_ip": {
-        "name": "WAN-IP"
       }
     },
     "update": {
