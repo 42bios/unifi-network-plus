@@ -210,6 +210,9 @@
       },
       "port_upload": {
         "name": "{port} Upload"
+      },
+      "wan_ip": {
+        "name": "WAN-IP"
       }
     },
     "update": {
@@ -257,6 +260,25 @@
       },
       "power_cycle_port": {
         "name": "{port} Stromzyklus"
+      },
+      "wake_on_lan": {
+        "name": "{client} aufwecken"
+      }
+    }
+  },
+  "services": {
+    "wake_on_lan": {
+      "name": "Wake-on-LAN",
+      "description": "Weckt einen schlafenden kabelgebundenen Client über das UniFi-Gateway, auch über VLANs hinweg. Benötigt UniFi Network 11.1 oder neuer.",
+      "fields": {
+        "mac": {
+          "name": "MAC-Adresse",
+          "description": "MAC-Adresse des kabelgebundenen Clients, der aufgeweckt werden soll."
+        },
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Nur nötig, wenn mehrere UniFi-Network+-Controller eingerichtet sind."
+        }
       }
     }
   }

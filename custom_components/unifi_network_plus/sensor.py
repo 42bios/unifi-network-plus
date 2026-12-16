@@ -28,6 +28,7 @@ from . import RUNTIME_COORDINATOR
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import UniFiNetworkPlusCoordinator
 from .device import controller_via_device_id
+from .parsing import wan_ip_is_public
 
 
 async def async_setup_entry(
@@ -55,6 +56,7 @@ async def async_setup_entry(
             WanAvailabilitySensor(entry, coordinator),
             WanDropsSensor(entry, coordinator),
             IspNameSensor(entry, coordinator),
+            WanIpSensor(entry, coordinator),
             SpeedtestDownloadSensor(entry, coordinator),
             SpeedtestUploadSensor(entry, coordinator),
             SpeedtestPingSensor(entry, coordinator),
@@ -344,6 +346,37 @@ class IspNameSensor(UniFiBaseSensor):
     @property
     def native_value(self) -> str | None:
         return self.coordinator.data.wan_health.isp_name if self.coordinator.data else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+
+class WanIpSensor(UniFiBaseSensor):
+    """The gateway's current WAN IP address.
+
+    Its state changes whenever the ISP hands out a new address, so it can
+    trigger an automation directly (e.g. update a DNS record, send a
+    notification). The ``public`` attribute says whether the address is
+    globally routable - it isn't behind a modem/router or CGNAT, where the
+    gateway only sees a private address.
+    """
+
+    _attr_translation_key = "wan_ip"
+    _attr_icon = "mdi:ip-network"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry: ConfigEntry, coordinator: UniFiNetworkPlusCoordinator) -> None:
+        super().__init__(entry, coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_wan_ip"
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.data.wan_health.wan_ip if self.coordinator.data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"public": wan_ip_is_public(self.native_value)}
 
     @property
     def available(self) -> bool:

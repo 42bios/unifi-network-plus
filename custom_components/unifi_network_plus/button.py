@@ -8,10 +8,12 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import RUNTIME_COORDINATOR
+from .api import UniFiApiError
 from .const import DOMAIN, MANUFACTURER, track_clients
 from .coordinator import UniFiNetworkPlusCoordinator
 from .device import controller_via_device_id
@@ -22,11 +24,12 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up per-client Reconnect, per-device Restart and per-PoE-port
-    Power Cycle buttons, discovered dynamically."""
+    """Set up per-client Reconnect, per-wired-client Wake-on-LAN, per-device
+    Restart and per-PoE-port Power Cycle buttons, discovered dynamically."""
     coordinator: UniFiNetworkPlusCoordinator = hass.data[DOMAIN][entry.entry_id][RUNTIME_COORDINATOR]
 
     known_client_macs: set[str] = set()
+    known_wol_macs: set[str] = set()
     known_device_macs: set[str] = set()
     known_poe_port_keys: set[tuple[str, int]] = set()
 
@@ -38,6 +41,12 @@ async def async_setup_entry(
             if client.mac not in known_client_macs:
                 known_client_macs.add(client.mac)
                 new_entities.append(ReconnectClientButton(entry, coordinator, client.mac))
+            # The gateway can only wake clients on a wired port. is_wired comes
+            # from the last-known rest/user record, so a sleeping PC (offline -
+            # exactly when it needs waking) still gets its button.
+            if client.is_wired and client.mac not in known_wol_macs:
+                known_wol_macs.add(client.mac)
+                new_entities.append(WakeOnLanButton(entry, coordinator, client.mac))
         for device in coordinator.data.devices:
             if device.mac not in known_device_macs:
                 known_device_macs.add(device.mac)
@@ -95,6 +104,60 @@ class ReconnectClientButton(CoordinatorEntity[UniFiNetworkPlusCoordinator], Butt
 
     async def async_press(self) -> None:
         await self.coordinator.client.reconnect_client(self._mac)
+
+
+class WakeOnLanButton(CoordinatorEntity[UniFiNetworkPlusCoordinator], ButtonEntity):
+    """Wake a sleeping wired client via the UniFi gateway (Network 11.1+).
+
+    The gateway sends the magic packet itself, so this works across VLANs,
+    unlike Home Assistant's own ``wake_on_lan`` integration which broadcasts
+    from the HA host's subnet. Disabled by default like the other per-client
+    buttons; the ``unifi_network_plus.wake_on_lan`` action works without
+    enabling it.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "wake_on_lan"
+    _attr_icon = "mdi:power"
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, entry: ConfigEntry, coordinator: UniFiNetworkPlusCoordinator, mac: str) -> None:
+        super().__init__(coordinator)
+        self._mac = mac
+        self._attr_unique_id = f"{entry.entry_id}_{mac}_wake_on_lan"
+        client = self._find_client()
+        self._attr_translation_placeholders = {"client": client.name if client else mac}
+
+    def _find_client(self):
+        if not self.coordinator.data:
+            return None
+        for client in self.coordinator.data.tracked_clients:
+            if client.mac == self._mac:
+                return client
+        return None
+
+    @property
+    def _has_control_permission(self) -> bool:
+        role = self.coordinator.client.site_role
+        return role is None or role == "admin"
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._find_client() is not None and self._has_control_permission
+
+    async def async_press(self) -> None:
+        await async_wake_on_lan(self.coordinator, self._mac)
+
+
+async def async_wake_on_lan(coordinator: UniFiNetworkPlusCoordinator, mac: str) -> None:
+    """Send Wake-on-LAN through the controller, with a readable error for HA."""
+    try:
+        await coordinator.client.wake_on_lan(mac)
+    except UniFiApiError as err:
+        raise HomeAssistantError(
+            f"Wake-on-LAN for {mac} failed ({err}). It needs UniFi Network 11.1 or "
+            "newer, a wired client and an account with Full Management."
+        ) from err
 
 
 class RestartDeviceButton(CoordinatorEntity[UniFiNetworkPlusCoordinator], ButtonEntity):

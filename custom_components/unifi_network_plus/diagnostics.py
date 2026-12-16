@@ -18,7 +18,7 @@ TO_REDACT_CONFIG = {CONF_HOST, CONF_PASSWORD, CONF_USERNAME}
 # Fields that directly identify a device, person or network beyond a bare
 # MAC (which is separately replaced with an anonymized-but-stable sequence
 # below, the same approach the core `unifi` integration's diagnostics use).
-TO_REDACT_FIELDS = {"name", "connected_name", "hostname", "ip", "connected_ip", "essid"}
+TO_REDACT_FIELDS = {"name", "connected_name", "hostname", "ip", "connected_ip", "essid", "wan_ip"}
 
 
 def _collect_macs(value: Any, macs: set[str]) -> None:

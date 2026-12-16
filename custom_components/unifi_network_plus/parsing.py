@@ -7,6 +7,7 @@ involved.
 
 from __future__ import annotations
 
+import ipaddress
 import time
 from dataclasses import dataclass, replace, field
 from typing import Any
@@ -819,6 +820,20 @@ class WanHealth:
     # without a second WAN actually configured (reporting 0% there), so
     # None here specifically means "no WAN2 entry at all", not "down".
     wan2_availability_percent: float | None
+    # The gateway's current WAN address as the controller reports it. Behind
+    # a modem/router or CGNAT this is a private address, not the one the
+    # internet sees - see ``wan_ip_is_public``.
+    wan_ip: str | None = None
+
+
+def wan_ip_is_public(address: str | None) -> bool | None:
+    """True if ``address`` is globally routable, None if it isn't an IP at all."""
+    if not address:
+        return None
+    try:
+        return ipaddress.ip_address(address).is_global
+    except ValueError:
+        return None
 
 
 def parse_wan_health(health_entries: list[dict[str, Any]]) -> WanHealth:
@@ -855,6 +870,7 @@ def parse_wan_health(health_entries: list[dict[str, Any]]) -> WanHealth:
         rx_rate_mbps=round(rx_rate * 8 / 1_000_000, 2) if rx_rate is not None else None,
         tx_rate_mbps=round(tx_rate * 8 / 1_000_000, 2) if tx_rate is not None else None,
         wan2_availability_percent=round(wan2_availability, 2) if wan2_availability is not None else None,
+        wan_ip=str(wan["wan_ip"]) if wan.get("wan_ip") else None,
     )
 
 

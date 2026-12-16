@@ -718,3 +718,71 @@ async def test_set_wlan_enabled_puts_only_the_enabled_flag(api_module) -> None:
 
         calls = _calls_for(mocked, "PUT", "/rest/wlanconf/wlan-1")
         assert calls[0].kwargs["json"] == {"enabled": False}
+
+
+@pytest.mark.asyncio
+async def test_wake_on_lan_posts_to_v2_endpoint(api_module) -> None:
+    """Network 11.1's internal endpoint: empty JSON body, MAC in the path."""
+    async with aiohttp.ClientSession() as session:
+        client = api_module.UniFiClient(session, "udm.local", "user", "pass")
+        with aioresponses() as mocked:
+            mocked.get("https://udm.local:443/", status=200)
+            mocked.post(
+                "https://udm.local:443/api/auth/login",
+                status=200,
+                payload={},
+                headers={"X-CSRF-Token": "csrf-123"},
+            )
+            mocked.post(
+                "https://udm.local:443/proxy/network/v2/api/site/default/wake-on-lan/aa:bb:cc:dd:ee:ff",
+                status=200,
+                body="",
+            )
+            await client.wake_on_lan("AA:BB:CC:DD:EE:FF")
+
+        calls = _calls_for(mocked, "POST", "/wake-on-lan/aa:bb:cc:dd:ee:ff")
+        assert calls[0].kwargs["json"] == {}
+        assert calls[0].kwargs["headers"]["X-CSRF-Token"] == "csrf-123"
+
+
+@pytest.mark.asyncio
+async def test_wake_on_lan_classic_controller_path(api_module) -> None:
+    async with aiohttp.ClientSession() as session:
+        client = api_module.UniFiClient(session, "controller.local", "user", "pass")
+        with aioresponses() as mocked:
+            mocked.get("https://controller.local:443/", status=404)
+            mocked.post(
+                "https://controller.local:443/api/login",
+                status=200,
+                payload={"meta": {"rc": "ok"}, "data": []},
+            )
+            mocked.post(
+                "https://controller.local:443/v2/api/site/default/wake-on-lan/aa:bb:cc:dd:ee:ff",
+                status=200,
+                payload={},
+            )
+            await client.wake_on_lan("aa:bb:cc:dd:ee:ff")
+
+        _calls_for(mocked, "POST", "/v2/api/site/default/wake-on-lan/aa:bb:cc:dd:ee:ff")
+
+
+@pytest.mark.asyncio
+async def test_wake_on_lan_older_controller_raises_api_error(api_module) -> None:
+    """Before Network 11.1 the endpoint doesn't exist."""
+    async with aiohttp.ClientSession() as session:
+        client = api_module.UniFiClient(session, "udm.local", "user", "pass")
+        with aioresponses() as mocked:
+            mocked.get("https://udm.local:443/", status=200)
+            mocked.post(
+                "https://udm.local:443/api/auth/login",
+                status=200,
+                payload={},
+                headers={"X-CSRF-Token": "csrf-123"},
+            )
+            mocked.post(
+                "https://udm.local:443/proxy/network/v2/api/site/default/wake-on-lan/aa:bb:cc:dd:ee:ff",
+                status=404,
+                body="Not Found",
+            )
+            with pytest.raises(api_module.UniFiApiError):
+                await client.wake_on_lan("aa:bb:cc:dd:ee:ff")

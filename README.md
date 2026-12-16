@@ -34,7 +34,8 @@ entities, most disabled by default so a fresh install stays uncluttered):
 - **Diagnostics**: realtime-connection and account-permission sensors,
   the latter gating every control entity below.
 - **Control** (write ops, see Setup for permissions): locate/LED/PoE/
-  port-enable switches, block-client, restart/reconnect buttons.
+  port-enable switches, block-client, restart/reconnect buttons,
+  Wake-on-LAN through the gateway (button + `unifi_network_plus.wake_on_lan` action, Network 11.1+).
 - **Presence**: a `device_tracker` per client the controller has *ever*
   seen (not just currently connected), `home`/`not_home`.
 
@@ -119,6 +120,7 @@ listed honestly, not omitted).
 | Port link enable/disable | ✅ | ✅ |
 | Block/unblock client | ✅ | ✅ |
 | Reconnect (kick) client | ✅ | ❌ |
+| Wake-on-LAN via the gateway (across VLANs) | ✅ (Network 11.1+) | ❌ |
 | Firmware update - detect | ✅ | ✅ |
 | Firmware update - **install** | ❌ - deliberately deferred, see [Roadmap](#roadmap-toward-feature-parity) | ✅ |
 | WLAN (SSID) enable/disable, regenerate password | ❌ - deferred, see Roadmap | ✅ |
@@ -198,6 +200,7 @@ the counts shown are for the test setup (5 APs, 4 switches, 1 gateway).
 | Active WAN | `stat/device` (gateway) → `wan1.is_uplink` / `wan2.is_uplink` | Text (`WAN` / `WAN2`): which WAN currently carries the traffic, so a failover shows up as a state change. Only created once a gateway reports it |
 | WAN Drops | `stat/health` → `www.drops` | count |
 | ISP Name | `stat/health` → `www.isp_name` | |
+| WAN IP | `stat/health` → `wan.wan_ip` | the gateway's current WAN address; changes when the ISP assigns a new one, so it works directly as an automation trigger. Attribute `public` is `false` behind a modem/router or CGNAT (then this is not the address the internet sees) |
 | Speedtest Download / Upload / Ping | `stat/health` → `www.xput_down` / `xput_up` / `speedtest_ping` | the controller's own periodic/manual "ISP Speed Test" result - **not a continuous live measurement**, reads 0 between runs |
 | Speedtest Last Run | `stat/health` → `www.speedtest_lastrun` | timestamp; use this to judge how stale the speedtest numbers above are |
 | Connected Access Points | `stat/health` → `wlan.num_ap` | |
@@ -270,6 +273,7 @@ State is `home`/`not_home`, with `is_wired`, `is_guest`, `is_blocked`, `last_see
 | Block Client (`switch`, per client, **disabled by default**) | Blocks/unblocks a client from the network entirely - the classic parental-control/access-control action. |
 | WLAN (`switch`, per SSID, **disabled by default**) | `rest/wlanconf` → `enabled`; turning it off sets `enabled: false` on that WLAN. Disables the SSID for **every** client on it at once (including Home Assistant's own devices if they use it), so it is opt-in per SSID like the other disruptive switches. Needs the same Admin account permission as the other controls |
 | Reconnect Client (`button`, per client, **disabled by default**) | Forces a connected client to disconnect and immediately re-associate - not a block, just a nudge for a client stuck on a bad AP/band. |
+| Wake (`button`, per wired client, **disabled by default**) | Wakes a sleeping wired client: the UniFi gateway sends the Wake-on-LAN packet itself, so it reaches clients on any VLAN (unlike HA's own `wake_on_lan`, which broadcasts from the HA host's subnet). Uses the internal `v2/api/site/<site>/wake-on-lan/<mac>` endpoint behind the Wake-on-LAN button UniFi Network **11.1** added - older controllers reject it. Also available as the action `unifi_network_plus.wake_on_lan` (field `mac`, plus `config_entry_id` with more than one controller), which works without enabling any button. |
 | Restart (`button`, per device, **disabled by default**) | Soft-restarts a device. Real, disruptive action - the device and everything connected through it briefly goes offline. |
 | Power Cycle (`button`, per PoE port, **disabled by default**) | Momentarily cuts and restores PoE power to one port - a nudge for a stuck PoE device without leaving it off, unlike the PoE switch above. |
 
@@ -454,7 +458,7 @@ path and client presence were the real remaining gap, and both are done.
 
 **Done:** all stats/diagnostics from the intro; client presence
 (`device_tracker`, one per client ever seen, from `rest/user` +
-`stat/sta`); Block/Reconnect Client; Locate, LED, PoE port, Port Enabled, WLAN
+`stat/sta`); Block/Reconnect Client; Wake-on-LAN (Network 11.1+); Locate, LED, PoE port, Port Enabled, WLAN
 switches, Restart and PoE Power Cycle buttons, all gated on an **Account
 Permission** sensor (site-role check, same mechanism core's `hub.is_admin`
 uses) so they go unavailable up front rather than failing on first use.
@@ -488,7 +492,7 @@ that gets built.
 
 ## Bundled automation blueprints
 
-Three ready-made [blueprints](https://www.home-assistant.io/docs/automation/using_blueprints/)
+Four ready-made [blueprints](https://www.home-assistant.io/docs/automation/using_blueprints/)
 ship under `blueprints/automation/unifi_network_plus/` - optional, not
 enabled by anything on their own. Import one from Settings -> Automations
 -> Blueprints -> Import Blueprint, using the raw GitHub URL of the file,
@@ -498,6 +502,7 @@ or copy it into your own `config/blueprints/automation/` folder.
 |---|---|
 | `device_problem_alert.yaml` | Notify when any of the Overheating binary_sensors turns on, or an Anomalies sensor rises above zero. |
 | `client_presence_notify.yaml` | Notify when one or more `device_tracker` clients arrive home or leave (each direction toggleable). |
+| `wake_on_arrival.yaml` | Wake a wired PC/NAS via Wake-on-LAN when a person or device tracker arrives home, within a time window (Network 11.1+). |
 | `wan_outage_alert.yaml` | Notify when WAN Availability drops below a threshold for a sustained period (avoids false alarms from one brief blip). |
 
 Each takes a generic "notification action" input (mobile app, TTS,
