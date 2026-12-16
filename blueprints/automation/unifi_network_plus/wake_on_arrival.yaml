@@ -1,0 +1,51 @@
+blueprint:
+  name: UniFi Network+ - Wake a PC on arrival
+  description: >-
+    Wake a wired client (PC, NAS, media server) via Wake-on-LAN through the
+    UniFi gateway when someone arrives home. Works across VLANs. Needs UniFi
+    Network 11.1 or newer and an account with Full Management.
+  domain: automation
+  source_url: https://github.com/42bios/unifi-network-plus/blob/main/blueprints/automation/unifi_network_plus/wake_on_arrival.yaml
+  input:
+    mac:
+      name: MAC address to wake
+      description: MAC of the wired client, e.g. aa:bb:cc:dd:ee:ff.
+      selector:
+        text: {}
+    presence_entities:
+      name: Arrival of
+      description: People or device trackers whose arrival wakes the client.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: person
+            - domain: device_tracker
+    after:
+      name: Only after
+      default: "06:00:00"
+      selector:
+        time: {}
+    before:
+      name: Only before
+      default: "23:00:00"
+      selector:
+        time: {}
+
+triggers:
+  - trigger: state
+    entity_id: !input presence_entities
+    from: "not_home"
+    to: "home"
+
+conditions:
+  - condition: time
+    after: !input after
+    before: !input before
+
+actions:
+  - action: unifi_network_plus.wake_on_lan
+    data:
+      mac: !input mac
+
+mode: single
