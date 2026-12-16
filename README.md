@@ -229,7 +229,7 @@ the counts shown are for the test setup (5 APs, 4 switches, 1 gateway).
 | Sensor | Source |
 |---|---|
 | Channel Utilization | `stat/device` → `radio_table_stats[].cu_total` |
-| TX Retries | `stat/device` → `radio_table_stats[].tx_retries` |
+| TX Retries | `stat/device` → `radio_table_stats[].tx_retries` and `tx_packets`, as the share of transmit attempts since the previous poll that were retries: `Δ tx_retries / (Δ tx_packets + Δ tx_retries)`, in %. Both fields are frame counters since the AP booted, so the change between two polls is used rather than the lifetime totals. If either counter goes backwards (the AP restarted), the current values count as the change since the restart. The raw counter totals are exposed as the `tx_retries` and `tx_packets` attributes. Unavailable on the first poll after Home Assistant starts, when a counter is missing, or when the radio sent nothing since the previous poll |
 
 ### Per port (grouped under that device's own entry, **disabled by default**)
 

@@ -33,6 +33,80 @@ def _satisfaction(value: Any) -> float | None:
     return None if num is None or num < 0 else num
 
 
+def _retry_percent(retries: Any, packets: Any) -> float | None:
+    """Share of transmit attempts that were retries, as a percentage.
+
+    ``radio_table_stats[].tx_retries`` and ``tx_packets`` are both plain
+    frame counters, not percentages, so the raw ``tx_retries`` value must not
+    be shown with a ``%`` unit. The ratio is taken against all attempts
+    (``tx_packets + tx_retries``), which keeps it within 0-100. Returns
+    ``None`` when either counter is missing or nothing was transmitted.
+
+    Callers pass the change in each counter between two polls (see
+    ``RadioRetryRateTracker``), not the raw since-boot totals.
+    """
+    retry_count = _num(retries)
+    packet_count = _num(packets)
+    if retry_count is None or packet_count is None or retry_count < 0 or packet_count < 0:
+        return None
+    attempts = packet_count + retry_count
+    if attempts <= 0:
+        return None
+    return round(retry_count / attempts * 100, 2)
+
+
+class RadioRetryRateTracker:
+    """TX retry percentage per AP radio, measured between consecutive polls.
+
+    ``tx_retries`` and ``tx_packets`` are counters since the AP booted, so
+    their lifetime ratio barely moves. This keeps the previous poll's counters
+    for every radio and reports
+    ``retries_delta / (packets_delta + retries_delta)`` instead, which
+    reflects the interval since the last poll.
+
+    The result is ``None`` (sensor unavailable) on the first poll for a radio,
+    when either counter is missing, or when the radio sent nothing since the
+    previous poll. If either counter went backwards the AP restarted and the
+    counters began again at zero, so the current values are used as the
+    deltas. A poll without usable counters does not replace the stored ones,
+    so the next good poll is compared with the last good one.
+    """
+
+    def __init__(self) -> None:
+        self._previous: dict[tuple[str, str], tuple[int, int]] = {}
+
+    def apply(self, devices: list[DeviceInfo]) -> list[DeviceInfo]:
+        """Return ``devices`` with each radio's ``tx_retries_percent`` set."""
+        result: list[DeviceInfo] = []
+        for device in devices:
+            if not device.radios:
+                result.append(device)
+                continue
+            radios = [
+                replace(
+                    radio,
+                    tx_retries_percent=self._update(
+                        (device.mac, radio.radio), radio.tx_retries, radio.tx_packets
+                    ),
+                )
+                for radio in device.radios
+            ]
+            result.append(replace(device, radios=radios))
+        return result
+
+    def _update(self, key: tuple[str, str], retries: int | None, packets: int | None) -> float | None:
+        if retries is None or packets is None or retries < 0 or packets < 0:
+            return None
+        previous = self._previous.get(key)
+        self._previous[key] = (retries, packets)
+        if previous is None:
+            return None
+        prev_retries, prev_packets = previous
+        if retries < prev_retries or packets < prev_packets:
+            return _retry_percent(retries, packets)
+        return _retry_percent(retries - prev_retries, packets - prev_packets)
+
+
 @dataclass(frozen=True)
 class WanThroughput:
     """Most recent WAN throughput/latency sample."""
@@ -403,6 +477,9 @@ class RadioStat:
     tx_retries_percent: float | None
     num_clients: int | None
     satisfaction_percent: float | None
+    # Raw counters behind ``tx_retries_percent``, kept for sensor attributes.
+    tx_retries: int | None = None
+    tx_packets: int | None = None
 
 
 @dataclass(frozen=True)
@@ -709,9 +786,13 @@ def parse_devices(devices: list[dict[str, Any]]) -> list[DeviceInfo]:
                         radio=str(radio.get("name") or radio.get("radio") or "radio"),
                         channel=_int_or_none(radio.get("channel")),
                         channel_utilization_percent=_num(radio.get("cu_total")),
-                        tx_retries_percent=_num(radio.get("tx_retries")),
+                        # Filled in by ``RadioRetryRateTracker`` from the change
+                        # between polls; a single payload only has totals.
+                        tx_retries_percent=None,
                         num_clients=_int_or_none(radio.get("num_sta")),
                         satisfaction_percent=_satisfaction(radio.get("satisfaction")),
+                        tx_retries=_int_or_none(radio.get("tx_retries")),
+                        tx_packets=_int_or_none(radio.get("tx_packets")),
                     )
                 )
         state = _int_or_none(device.get("state"))
