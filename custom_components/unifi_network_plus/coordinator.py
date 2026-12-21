@@ -31,6 +31,7 @@ from .parsing import (
     WanThroughput,
     MissingDeviceTracker,
     MonthlyCounterAccumulator,
+    RadioRetryRateTracker,
     merge_wan_fallback,
     parse_devices,
     parse_health,
@@ -89,6 +90,7 @@ class UniFiNetworkPlusCoordinator(DataUpdateCoordinator[UniFiSnapshot]):
         self._usage_saved_at = 0.0
         self._missing_devices = MissingDeviceTracker()
         self._missing_clients = MissingDeviceTracker()
+        self._radio_retries = RadioRetryRateTracker()
         self.client = client
         self.top_clients_count = top_clients_count
 
@@ -213,7 +215,9 @@ class UniFiNetworkPlusCoordinator(DataUpdateCoordinator[UniFiSnapshot]):
             network_health=parse_network_health(health),
             monthly_usage=self._monthly_usage(daily_samples, devices, window_start),
             top_clients=parse_top_clients(clients, self.top_clients_count),
-            devices=_resolve_port_connection_names(parse_devices(devices), clients, devices),
+            devices=self._radio_retries.apply(
+                _resolve_port_connection_names(parse_devices(devices), clients, devices)
+            ),
             health=parse_health(health),
             client_count=len(clients),
             tracked_clients=parse_tracked_clients(all_known_clients, clients),
