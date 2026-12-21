@@ -5,11 +5,19 @@ from __future__ import annotations
 import logging
 
 import aiohttp
-from homeassistant.config_entries import ConfigEntry
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryNotReady,
+    ServiceValidationError,
+)
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import format_mac
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.device_registry import DeviceEntry
 
@@ -36,6 +44,51 @@ _LOGGER = logging.getLogger(__name__)
 
 RUNTIME_COORDINATOR = "coordinator"
 RUNTIME_EVENT_LISTENER = "event_listener"
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+SERVICE_WAKE_ON_LAN = "wake_on_lan"
+ATTR_MAC = "mac"
+ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+
+WAKE_ON_LAN_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_MAC): cv.string,
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+    }
+)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration-wide actions."""
+
+    async def _async_wake_on_lan(call: ServiceCall) -> None:
+        # Imported here: button.py imports this module at load time.
+        from .button import async_wake_on_lan
+
+        mac = format_mac(str(call.data[ATTR_MAC]).strip())
+        if mac.count(":") != 5:
+            raise ServiceValidationError(f"'{call.data[ATTR_MAC]}' is not a MAC address")
+        entries = [
+            entry
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            if entry.state is ConfigEntryState.LOADED
+        ]
+        if entry_id := call.data.get(ATTR_CONFIG_ENTRY_ID):
+            entries = [entry for entry in entries if entry.entry_id == entry_id]
+        if not entries:
+            raise ServiceValidationError("No loaded UniFi Network+ controller found")
+        if len(entries) > 1:
+            raise ServiceValidationError(
+                "Several UniFi Network+ controllers are set up - pass config_entry_id"
+            )
+        coordinator = hass.data[DOMAIN][entries[0].entry_id][RUNTIME_COORDINATOR]
+        await async_wake_on_lan(coordinator, mac)
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_WAKE_ON_LAN, _async_wake_on_lan, schema=WAKE_ON_LAN_SCHEMA
+    )
+    return True
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -133,7 +186,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _remove_client_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop presence trackers, block switches and reconnect buttons that were
+    """Drop presence trackers, block switches, reconnect and wake buttons that were
     created while client tracking was still on."""
     registry = er.async_get(hass)
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
@@ -141,7 +194,7 @@ def _remove_client_entities(hass: HomeAssistant, entry: ConfigEntry) -> None:
         if (
             entity.domain == "device_tracker"
             or (entity.domain == "switch" and unique_id.endswith("_block"))
-            or (entity.domain == "button" and unique_id.endswith("_reconnect"))
+            or (entity.domain == "button" and unique_id.endswith(("_reconnect", "_wake_on_lan")))
         ):
             registry.async_remove(entity.entity_id)
     remove_orphaned_client_devices(hass, entry.entry_id)

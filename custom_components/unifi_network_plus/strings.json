@@ -260,6 +260,25 @@
       },
       "power_cycle_port": {
         "name": "{port} Power Cycle"
+      },
+      "wake_on_lan": {
+        "name": "Wake {client}"
+      }
+    }
+  },
+  "services": {
+    "wake_on_lan": {
+      "name": "Wake-on-LAN",
+      "description": "Wakes a sleeping wired client through the UniFi gateway, across VLANs. Needs UniFi Network 11.1 or newer.",
+      "fields": {
+        "mac": {
+          "name": "MAC address",
+          "description": "MAC address of the wired client to wake."
+        },
+        "config_entry_id": {
+          "name": "Controller",
+          "description": "Only needed when more than one UniFi Network+ controller is set up."
+        }
       }
     }
   }
