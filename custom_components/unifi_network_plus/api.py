@@ -259,6 +259,13 @@ class UniFiClient:
             return f"/proxy/network/api/s/{self.site}/{suffix}"
         return f"/api/s/{self.site}/{suffix}"
 
+    def _v2_path(self, suffix: str) -> str:
+        """Build a site-scoped path on the newer internal ``v2`` API."""
+        suffix = suffix.lstrip("/")
+        if self._is_unifi_os:
+            return f"/proxy/network/v2/api/site/{self.site}/{suffix}"
+        return f"/v2/api/site/{self.site}/{suffix}"
+
     def _self_path(self, suffix: str) -> str:
         """Build a global (non-site-scoped) API path, e.g. self/sites."""
         suffix = suffix.lstrip("/")
@@ -274,6 +281,7 @@ class UniFiClient:
         json_body: dict[str, Any] | None = None,
         retry_on_auth_failure: bool = True,
         site_scoped: bool = True,
+        v2: bool = False,
     ) -> Any:
         await self._ensure_logged_in()
 
@@ -285,7 +293,10 @@ class UniFiClient:
             # unconditionally is harmless when it's not required.
             headers["X-CSRF-Token"] = self._csrf_token
 
-        path = self._api_path(suffix) if site_scoped else self._self_path(suffix)
+        if v2:
+            path = self._v2_path(suffix)
+        else:
+            path = self._api_path(suffix) if site_scoped else self._self_path(suffix)
         url = f"{self.base_url}{path}"
         stored_cookies = self._session.cookie_jar.filter_cookies(self.base_url)
         _LOGGER.debug(
@@ -324,6 +335,7 @@ class UniFiClient:
                         json_body=json_body,
                         retry_on_auth_failure=False,
                         site_scoped=site_scoped,
+                        v2=v2,
                     )
                 if resp.status == 401:
                     raise UniFiAuthError(f"Unauthorized after re-login on {suffix}")
@@ -369,6 +381,18 @@ class UniFiClient:
         Useful to nudge a client that's stuck on a bad AP/band.
         """
         await self._request("POST", "cmd/stamgr", json_body={"cmd": "kick-sta", "mac": mac})
+
+    async def wake_on_lan(self, mac: str) -> None:
+        """Have the gateway send a Wake-on-LAN magic packet to a wired client.
+
+        Uses the internal ``v2`` endpoint behind the Wake-on-LAN button that
+        UniFi Network 11.1 added to the client panel (empty JSON body). The
+        gateway sends the packet itself, so it reaches clients on any VLAN,
+        unlike a magic packet broadcast from the Home Assistant host.
+        Undocumented and only present on Network 11.1+; older controllers
+        answer 404, which surfaces as ``UniFiApiError``.
+        """
+        await self._request("POST", f"wake-on-lan/{mac.lower()}", json_body={}, v2=True)
 
     async def set_locate(self, mac: str, enable: bool) -> None:
         """Start/stop a device's locate (blink LED) mode.
